@@ -46,6 +46,7 @@ export async function reserverQuota(db, userId, poids) {
 }
 
 // Remboursement au mieux (sans bloquer la réponse d'erreur) si l'appel Anthropic échoue après réservation.
+// Jamais dès qu'Anthropic a répondu, même si la réponse est inutilisable : l'appel est facturé.
 async function remettreQuota(userId, poids) {
   try {
     const db = await getDb();
@@ -211,6 +212,7 @@ router.post('/analyser-ventes', uploadVentes.single('ventes'), async (req, res) 
     messageContent = `Analyse ce fichier de ventes :\n\n${textContent}`;
   }
 
+  let reponseRecue = false;
   try {
     const message = await client.messages.create({
       model: 'claude-sonnet-4-6',
@@ -219,6 +221,7 @@ router.post('/analyser-ventes', uploadVentes.single('ventes'), async (req, res) 
       messages: [{ role: 'user', content: messageContent }],
     });
 
+    reponseRecue = true;
     const text = message.content[0].text;
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return res.status(422).json({ error: 'Réponse IA invalide', raw: text });
@@ -241,7 +244,7 @@ router.post('/analyser-ventes', uploadVentes.single('ventes'), async (req, res) 
     const { httpStatus, body } = messageErreurIA(err);
     const prefixe = body.error === TEXTE_IA_CONFIGURATION ? '[IA][ALERTE]' : '[IA]';
     console.error(`${prefixe} analyser-ventes :`, err?.status, err?.error?.type, err?.message);
-    remettreQuota(req.userId, POIDS_ANALYSER_FICHIER);
+    if (!reponseRecue) remettreQuota(req.userId, POIDS_ANALYSER_FICHIER);
     res.status(httpStatus).json(body);
   }
 });
@@ -267,6 +270,7 @@ router.post('/analyser-fiche', upload.single('fiche'), async (req, res) => {
     ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 } }
     : { type: 'image', source: { type: 'base64', media_type: req.file.mimetype, data: base64 } };
 
+  let reponseRecue = false;
   try {
     const message = await client.messages.create({
       model: 'claude-sonnet-4-6',
@@ -297,6 +301,7 @@ RÈGLES ABSOLUES :
       messages: [{ role: 'user', content: [fileBlock, { type: 'text', text: 'Analyse cette fiche technique et retourne le JSON.' }] }],
     });
 
+    reponseRecue = true;
     const text = message.content[0].text;
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return res.status(422).json({ error: 'Réponse IA invalide', raw: text });
@@ -320,7 +325,7 @@ RÈGLES ABSOLUES :
     const { httpStatus, body } = messageErreurIA(err);
     const prefixe = body.error === TEXTE_IA_CONFIGURATION ? '[IA][ALERTE]' : '[IA]';
     console.error(`${prefixe} analyser-fiche :`, err?.status, err?.error?.type, err?.message);
-    remettreQuota(req.userId, POIDS_ANALYSER_FICHIER);
+    if (!reponseRecue) remettreQuota(req.userId, POIDS_ANALYSER_FICHIER);
     res.status(httpStatus).json(body);
   }
 });
@@ -347,6 +352,7 @@ router.post('/analyser-facture', upload.single('facture'), async (req, res) => {
     ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: base64 } }
     : { type: 'image', source: { type: 'base64', media_type: req.file.mimetype, data: base64 } };
 
+  let reponseRecue = false;
   try {
     const message = await client.messages.create({
       model: 'claude-haiku-4-5-20251001',
@@ -355,6 +361,7 @@ router.post('/analyser-facture', upload.single('facture'), async (req, res) => {
       messages: [{ role: 'user', content: [fileBlock, { type: 'text', text: 'Analyse cette facture et retourne le JSON des produits.' }] }],
     });
 
+    reponseRecue = true;
     const text = message.content[0].text;
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return res.status(422).json({ error: 'Réponse IA invalide', raw: text });
@@ -382,7 +389,7 @@ router.post('/analyser-facture', upload.single('facture'), async (req, res) => {
     const { httpStatus, body } = messageErreurIA(err);
     const prefixe = body.error === TEXTE_IA_CONFIGURATION ? '[IA][ALERTE]' : '[IA]';
     console.error(`${prefixe} analyser-facture :`, err?.status, err?.error?.type, err?.message);
-    remettreQuota(req.userId, POIDS_ANALYSER_FICHIER);
+    if (!reponseRecue) remettreQuota(req.userId, POIDS_ANALYSER_FICHIER);
     res.status(httpStatus).json(body);
   }
 });
@@ -403,6 +410,7 @@ router.post('/structurer', async (req, res) => {
     return res.status(429).json(QUOTA_DEPASSE);
   }
 
+  let reponseRecue = false;
   try {
     const message = await client.messages.create({
       model: 'claude-sonnet-4-6',
@@ -445,6 +453,7 @@ Pour les ingrédients, utilise les noms français courants et professionnels. In
       messages: [{ role: 'user', content: description }],
     });
 
+    reponseRecue = true;
     const text = message.content[0].text;
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return res.status(422).json({ error: 'Réponse IA invalide', raw: text });
@@ -464,7 +473,7 @@ Pour les ingrédients, utilise les noms français courants et professionnels. In
     const { httpStatus, body } = messageErreurIA(err);
     const prefixe = body.error === TEXTE_IA_CONFIGURATION ? '[IA][ALERTE]' : '[IA]';
     console.error(`${prefixe} structurer :`, err?.status, err?.error?.type, err?.message);
-    remettreQuota(req.userId, POIDS_STRUCTURER);
+    if (!reponseRecue) remettreQuota(req.userId, POIDS_STRUCTURER);
     res.status(httpStatus).json(body);
   }
 });
@@ -502,6 +511,7 @@ Exemples :
 - Burger maison : "Un burger avec un steak maison, des légumes frais et notre sauce maison. Costaud et bien bon."
 - Cromesquis foie gras : "Une bouchée croustillante avec du foie gras fondant et une touche de gelée de Sauternes. Parfait pour commencer."`;
 
+  let reponseRecue = false;
   try {
     const message = await client.messages.create({
       model: 'claude-haiku-4-5-20251001',
@@ -509,6 +519,7 @@ Exemples :
       system: systemPrompt,
       messages: [{ role: 'user', content: userMsg }],
     });
+    reponseRecue = true;
     const text = message.content[0].text;
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return res.status(422).json({ error: 'Réponse IA invalide', raw: text });
@@ -517,7 +528,7 @@ Exemples :
     const { httpStatus, body } = messageErreurIA(err);
     const prefixe = body.error === TEXTE_IA_CONFIGURATION ? '[IA][ALERTE]' : '[IA]';
     console.error(`${prefixe} description-commerciale :`, err?.status, err?.error?.type, err?.message);
-    remettreQuota(req.userId, POIDS_DESCRIPTION_COMMERCIALE);
+    if (!reponseRecue) remettreQuota(req.userId, POIDS_DESCRIPTION_COMMERCIALE);
     res.status(httpStatus).json(body);
   }
 });
